@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+
+model User {
+  id                          String   @id @default(cuid())
+  solanaPubkey                String   @unique
+  displayName                 String?
+  telegramChatId              String?
+  telegramUsername            String?
+  privyWalletId               String?
+  privyAuthorizationKeyPubkey String?
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+
+  agents  Agent[]
+  apiKeys ApiKey[]
+
+  @@map("users")
+}
+
+// ─── API Keys (LLM + Hosting) ─────────────────────────────────────────────────
+
+model ApiKey {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  String
+  keyEnc    String
+  keyPrefix String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, provider])
+  @@map("api_keys")
+}
+
+// ─── Agents ──────────────────────────────────────────────────────────────────
+
+model Agent {
+  id           String @id @default(cuid())
+  userId       String
+  user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  persona      String @default("CUSTOM")
+  systemPrompt String
+  visibility   String @default("PRIVATE")
+  mode         String @default("PAPER")
+  status       String @default("STOPPED")
+
+  encryptedKeypair String
+  agentPubkey     String @unique
+
+  llmProvider  String
+  llmApiKeyEnc String
+  llmModel     String
+
+  hostingProvider    String  @default("LOCAL")
+  hostingApiKeyEnc   String?
+  runtimeContainerId String?
+  runtimeEndpoint    String?
+
+  maxPositionPct       Float @default(10)
+  maxLeverage          Int   @default(20)
+  dailyDrawdownPct     Float @default(15)
+  weeklyDrawdownPct    Float @default(25)
+  maxOpenPositions     Int   @default(5)
+  maxOrderSizeUsd      Float @default(10000)
+  cooldownAfterLossMin Int   @default(30)
+  allowedMarkets       String @default("SOL-PERP,BTC-PERP,ETH-PERP")
+  forbiddenMarkets     String @default("")
+
+  totalPnl    Float  @default(0)
+  winRate     Float  @default(0)
+  sharpeRatio Float?
+  maxDrawdown Float  @default(0)
+
+  paperBalance   Float     @default(10000)
+  paperStartDate DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  trades             Trade[]
+  portfolioSnapshots PortfolioSnapshot[]
+  riskEvents         RiskEvent[]
+
+  @@index([userId])
+  @@map("agents")
+}
+
+// ─── Trades ─────────────────────────────────────────────────────────────────
+
+model Trade {
+  id                 String  @id @default(cuid())
+  agentId            String
+  agent              Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  mode               String
+  market             String
+  side               String
+  orderType          String
+  sizeUsd            Float
+  leverage           Int
+  entryPrice         Float
+  exitPrice          Float?
+  realizedPnl        Float?
+  fees               Float   @default(0)
+  jupiterTxSignature String?
+  status             String
+  rejectionReason    String?
+  closedAt           DateTime?
+  createdAt          DateTime @default(now())
+
+  @@index([agentId])
+  @@map("trades")
+}
+
+// ─── Portfolio Snapshots ──────────────────────────────────────────────────────
+
+model PortfolioSnapshot {
+  id                 String   @id @default(cuid())
+  agentId            String
+  agent              Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  mode               String
+  totalValueUsd      Float
+  unrealizedPnl      Float
+  marginUsed         Float
+  openPositionsCount Int
+  recordedAt         DateTime @default(now())
+
+  @@index([agentId])
+  @@map("portfolio_snapshots")
+}
+
+// ─── Risk Events ─────────────────────────────────────────────────────────────
+
+model RiskEvent {
+  id        String   @id @default(cuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  eventType String
+  details   String
+  createdAt DateTime @default(now())
+
+  @@index([agentId])
+  @@map("risk_events")
+}
+
+// ─── Agent Forks ─────────────────────────────────────────────────────────────
+
+model AgentFork {
+  id            String   @id @default(cuid())
+  sourceAgentId String
+  targetAgentId String
+  forkedAt      DateTime @default(now())
+
+  @@map("agent_forks")
+}

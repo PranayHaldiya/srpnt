@@ -1,0 +1,21 @@
+name = "srpnt-api"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[env.production]
+vars = { NODE_ENV = "production" }
+
+[env.production.d1_databases]
+binding = "DB"
+database_name = "srpnt"
+database_id = ""
+
+[env.production.upstash_redis]
+binding = "UPSTASH"
+rest_url = "https://..."
+rest_token = ""
+
+[[env.production.kv_namespaces]]
+binding = "CACHE"
+id = ""

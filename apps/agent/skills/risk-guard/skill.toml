@@ -1,0 +1,18 @@
+[skill]
+name = "risk-guard"
+version = "0.1.0"
+description = "Enforce hard risk guardrails before any order is submitted"
+protocol = "mcp"
+
+[runtime]
+type = "python"
+entrypoint = "server.py"
+port = 8101
+
+[capabilities]
+tools = [
+    "risk_check_order",
+    "risk_get_status",
+    "risk_pause_agent",
+    "risk_resume_agent",
+]

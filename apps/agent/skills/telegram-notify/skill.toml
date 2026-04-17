@@ -1,0 +1,14 @@
+[skill]
+name = "telegram-notify"
+version = "0.1.0"
+description = "Send Telegram notifications for trade events and risk alerts"
+protocol = "mcp"
+
+[runtime]
+type = "python"
+entrypoint = "server.py"
+port = 8102
+
+[config]
+bot_token_env = "TG_BOT_TOKEN"
+user_id_env = "TG_USER_ID"

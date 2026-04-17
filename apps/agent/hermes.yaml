@@ -1,0 +1,122 @@
+# SRPNT Agent — Hermes Configuration
+# Version: 0.1.0
+
+# ─── Agent Identity ────────────────────────────────────────────────────────────
+agent:
+  name: ${AGENT_NAME:-SRPNT Agent}
+  version: "0.1.0"
+  platform: srpnt
+  agent_id: ${AGENT_ID}
+
+# ─── Model Configuration ───────────────────────────────────────────────────────
+model:
+  provider: ${LLM_PROVIDER:-openai}
+  model: ${LLM_MODEL:-gpt-4o}
+  api_key: ${LLM_API_KEY}
+  temperature: 0.7
+  max_tokens: 2048
+  # Direct provider — no proxy
+  base_url: ${LLM_BASE_URL:-} # For custom endpoints
+
+# ─── System Prompt (injected from config/persona.toml) ────────────────────────
+system_prompt_file: /app/config/persona.toml
+
+# ─── Skills ───────────────────────────────────────────────────────────────────
+skills:
+  auto_install: false
+  install_path: /app/skills
+
+  # Load our custom skills
+  enabled:
+    - name: execution
+      path: /app/skills/execution
+      enabled: true
+    - name: jupiter-perps
+      path: /app/skills/jupiter-perps
+      enabled: true
+    - name: risk-guard
+      path: /app/skills/risk-guard
+      enabled: true
+    - name: telegram-notify
+      path: /app/skills/telegram-notify
+      enabled: true
+
+# ─── Memory ──────────────────────────────────────────────────────────────────
+memory:
+  backend: sqlite
+  path: /app/data/memory.db
+  max_history: 10000
+
+# ─── Messaging (Telegram) ──────────────────────────────────────────────────────
+messaging:
+  telegram:
+    enabled: ${TG_BOT_TOKEN:+true}
+    bot_token: ${TG_BOT_TOKEN}
+    allowed_user_ids:
+      - ${TG_USER_ID}
+    notifications:
+      trade_placed: true
+      trade_filled: true
+      trade_closed: true
+      stop_loss: true
+      drawdown_warning: true
+      circuit_breaker: true
+      agent_started: true
+      agent_stopped: true
+      daily_summary: true
+
+# ─── Gateway ───────────────────────────────────────────────────────────────────
+gateway:
+  port: 8642
+  host: 0.0.0.0
+  cors:
+    enabled: true
+    allowed_origins:
+      - "https://srpnt.trade"
+      - "http://localhost:3000"
+
+# ─── Solana Configuration ──────────────────────────────────────────────────────
+solana:
+  rpc_url: ${SOLANA_RPC_URL}
+  commitment: confirmed
+  agent_pubkey: ${AGENT_PUBKEY}
+
+# ─── Execution ────────────────────────────────────────────────────────────────
+execution:
+  # Paper trading: no real txs submitted
+  mode: ${AGENT_MODE:-paper} # "paper" or "live"
+  # Slippage in basis points (for paper mode)
+  paper_slippage_bps: 2
+  # Max concurrent orders
+  max_concurrent_orders: 3
+  # Order timeout in seconds
+  order_timeout_seconds: 60
+
+# ─── Risk Guard ───────────────────────────────────────────────────────────────
+risk:
+  max_position_pct: ${RISK_MAX_POSITION_PCT:-10}
+  max_leverage: ${RISK_MAX_LEVERAGE:-20}
+  daily_drawdown_pct: ${RISK_DAILY_DRAWDOWN_PCT:-15}
+  weekly_drawdown_pct: ${RISK_WEEKLY_DRAWDOWN_PCT:-25}
+  max_open_positions: ${RISK_MAX_OPEN_POSITIONS:-5}
+  max_order_size_usd: ${RISK_MAX_ORDER_SIZE_USD:-10000}
+  cooldown_after_loss_min: ${RISK_COOLDOWN_MIN:-15}
+  allowed_markets: ${ALLOWED_MARKETS:-SOL-PERP,BTC-PERP,ETH-PERP}
+
+  # Circuit breaker settings
+  circuit_breaker:
+    max_consecutive_rejections: 3
+    pause_duration_minutes: 15
+    oracle_stale_seconds: 30
+
+# ─── Logging ───────────────────────────────────────────────────────────────────
+logging:
+  level: ${RUST_LOG:-info}
+  format: json
+  output: /app/data/agent.log
+  rotate:
+    max_size_mb: 50
+    max_files: 5
+  sentry:
+    enabled: false
+    dsn: ${SENTRY_DSN:-}

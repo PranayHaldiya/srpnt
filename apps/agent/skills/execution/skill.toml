@@ -1,0 +1,17 @@
+[skill]
+name = "srpnt-execution"
+version = "0.1.0"
+description = "SRPNT execution pipeline — enforces risk guardrails, builds orders, and submits trades. This is the ONLY way to place orders."
+
+[tools]
+execute_order = "Execute a trade order through the full pipeline: risk check → order build → sign → submit"
+close_position = "Close an existing position"
+get_portfolio_status = "Get current portfolio status including open positions, PnL, and risk utilization"
+
+[config]
+# Risk limits are read from environment variables
+# See hermes.yaml or .env.agent for configuration
+
+[runtime]
+command = "python"
+args = ["server.py"]

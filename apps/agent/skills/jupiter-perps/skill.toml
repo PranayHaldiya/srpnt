@@ -1,0 +1,25 @@
+[skill]
+name = "jupiter-perps"
+version = "0.1.0"
+description = "Trade perpetual futures on Jupiter Perps via oracle-based execution"
+protocol = "mcp"
+
+[runtime]
+type = "python"
+entrypoint = "server.py"
+port = 8100
+
+[capabilities]
+tools = [
+    "jupiter_get_positions",
+    "jupiter_place_order",
+    "jupiter_cancel_order",
+    "jupiter_get_market_info",
+    "jupiter_get_account_info",
+    "jupiter_get_funding_rates",
+    "jupiter_get_open_orders",
+]
+
+[config]
+jupiter_perps_program = "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu"
+rpc_url_env = "SOLANA_RPC_URL"

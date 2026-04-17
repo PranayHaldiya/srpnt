@@ -1,0 +1,35 @@
+# Infrastructure services only (Postgres + Redis)
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: srpnt-postgres
+    environment:
+      POSTGRES_USER: srpnt
+      POSTGRES_PASSWORD: srpnt_dev_password
+      POSTGRES_DB: srpnt
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U srpnt"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: srpnt-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:

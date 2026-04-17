@@ -1,0 +1,10 @@
+{
+  "name": "@srpnt/config",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    "./personas": "./src/personas.ts",
+    "./markets": "./src/markets.ts",
+    "./risk": "./src/risk.ts"
+  }
+}
