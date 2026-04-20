@@ -35,8 +35,7 @@ const LLM_PROVIDERS = [
 
 const HOSTING_OPTIONS = [
   { value: "local", label: "Self-hosted (Local)", description: "Run on your machine via Docker" },
-  { value: "railway", label: "Railway", description: "Cloud deployment, auto-scaling" },
-  { value: "helius", label: "Helius Node Engine", description: "Solana-native hosting" },
+  { value: "railway", label: "Railway", description: "Cloud deployment via Railway API" },
 ];
 
 const VISIBILITY_OPTIONS = [

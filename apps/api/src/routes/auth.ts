@@ -4,11 +4,10 @@ import { zValidator } from "@hono/zod-validator";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import * as jose from "jose";
 import nacl from "tweetnacl";
+import { PublicKey } from "@solana/web3.js";
 import { prisma } from "../lib/prisma";
 import { createEmbeddedSolanaWallet, getWalletAddress } from "../lib/privy";
 import { generateAgentKeypair } from "../lib/agent-keypair";
-import fs from "fs";
-import path from "path";
 
 type Bindings = {
   JWT_SECRET: string;
@@ -31,58 +30,36 @@ function getSecret(c: { env: { JWT_SECRET?: string } }) {
   return new TextEncoder().encode(c.env.JWT_SECRET || process.env.JWT_SECRET || JWT_SECRET_DEFAULT);
 }
 
-// ─── Nonce store (file-based, survives restarts) ──────────────────────────────
+// ─── Nonce store (in-memory map, keyed by nonce value) ────────────────────────
+// Supports multiple concurrent nonces per wallet so racing challenge requests
+// don't invalidate each other.
 
-const NONCE_DIR = process.env.NONCE_DIR || "/tmp/srpnt-nonces";
-
-function getNoncePath(walletAddress: string) {
-  return path.join(NONCE_DIR, `${walletAddress}.json`);
-}
+const nonceStore = new Map<string, { walletAddress: string; expiresAt: number }>();
 
 function nonceSet(walletAddress: string, nonce: string, expiresAt: number) {
-  try {
-    fs.mkdirSync(NONCE_DIR, { recursive: true });
-    fs.writeFileSync(getNoncePath(walletAddress), JSON.stringify({ nonce, expiresAt }));
-  } catch {}
+  nonceStore.set(nonce, { walletAddress, expiresAt });
 }
 
-function nonceGet(walletAddress: string): { nonce: string; expiresAt: number } | null {
-  try {
-    const filePath = getNoncePath(walletAddress);
-    if (!fs.existsSync(filePath)) return null;
-    const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    if (data.expiresAt < Date.now()) {
-      fs.unlinkSync(filePath);
-      return null;
-    }
-    return data;
-  } catch {
-    return null;
+function nonceVerify(walletAddress: string, nonce: string): boolean {
+  const entry = nonceStore.get(nonce);
+  if (!entry) return false;
+  if (entry.walletAddress !== walletAddress) return false;
+  if (entry.expiresAt < Date.now()) {
+    nonceStore.delete(nonce);
+    return false;
   }
+  return true;
 }
 
-function nonceDelete(walletAddress: string) {
-  try {
-    const filePath = getNoncePath(walletAddress);
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-  } catch {}
+function nonceConsume(nonce: string) {
+  nonceStore.delete(nonce);
 }
 
 function nonceCleanup() {
-  try {
-    if (!fs.existsSync(NONCE_DIR)) return;
-    const files = fs.readdirSync(NONCE_DIR);
-    const now = Date.now();
-    for (const file of files) {
-      if (!file.endsWith(".json")) continue;
-      try {
-        const data = JSON.parse(fs.readFileSync(path.join(NONCE_DIR, file), "utf8"));
-        if (data.expiresAt < now) fs.unlinkSync(path.join(NONCE_DIR, file));
-      } catch {
-        fs.unlinkSync(path.join(NONCE_DIR, file));
-      }
-    }
-  } catch {}
+  const now = Date.now();
+  for (const [nonce, entry] of nonceStore) {
+    if (entry.expiresAt < now) nonceStore.delete(nonce);
+  }
 }
 
 setInterval(nonceCleanup, 60_000);
@@ -127,11 +104,10 @@ auth.post("/siws/verify", zValidator("json", verifySchema), async (c) => {
   const { walletAddress, signature, message, nonce } = c.req.valid("json");
 
   // Verify nonce
-  const stored = nonceGet(walletAddress);
-  if (!stored || stored.nonce !== nonce || stored.expiresAt < Date.now()) {
+  if (!nonceVerify(walletAddress, nonce)) {
     return c.json({ error: "Invalid or expired nonce" }, 401);
   }
-  nonceDelete(walletAddress);
+  nonceConsume(nonce);
 
   // Verify Ed25519 signature
   try {
@@ -143,7 +119,7 @@ auth.post("/siws/verify", zValidator("json", verifySchema), async (c) => {
     }
 
     const msgBytes = new TextEncoder().encode(message);
-    const pubkeyBytes = new Uint8Array(Buffer.from(walletAddress, "base64"));
+    const pubkeyBytes = new PublicKey(walletAddress).toBytes();
 
     const verified = nacl.sign.detached.verify(msgBytes, sigBytes, pubkeyBytes);
 
@@ -230,7 +206,7 @@ auth.post("/agent-wallet", async (c) => {
 // ─── POST /auth/privy/sync ────────────────────────────────────────────────
 
 const privySyncSchema = z.object({
-  accessToken: z.string().min(1),
+  accessToken: z.string().optional().default(""),
   privyUserId: z.string().min(1),
   email: z.string().nullable().optional(),
   solanaAddress: z.string().nullable().optional(),

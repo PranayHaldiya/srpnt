@@ -4,7 +4,6 @@ import { zValidator } from "@hono/zod-validator";
 import { getUser } from "./auth";
 import { prisma } from "../lib/prisma";
 import { decryptAgentKeypair, signAndSendTransactionWithKeypair, transferUsdcFromAgent } from "../lib/agent-keypair";
-import { AgentStatus } from "@prisma/client";
 import {
   PublicKey,
   TransactionInstruction,
@@ -365,7 +364,7 @@ perps.post("/withdraw", zValidator("json", WithdrawSchema), async (c) => {
     return c.json({ error: "Agent has no wallet" }, 400);
   }
 
-  if (agent.status === AgentStatus.RUNNING) {
+  if (agent.status === "RUNNING") {
     return c.json({ error: "Cannot withdraw while agent is running. Stop the agent first." }, 400);
   }
 

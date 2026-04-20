@@ -1,5 +1,27 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
+// Token stored in memory + localStorage so it survives page reloads.
+// The API also sets an httpOnly cookie, but cross-origin (port 3000 → 4000)
+// cookies are unreliable with SameSite=Lax, so we use the Authorization header.
+let _token: string | null = null;
+
+export function setToken(token: string | null) {
+  _token = token;
+  if (token) {
+    try { localStorage.setItem("srpnt_token", token); } catch {}
+  } else {
+    try { localStorage.removeItem("srpnt_token"); } catch {}
+  }
+}
+
+export function getToken(): string | null {
+  if (_token) return _token;
+  try {
+    _token = localStorage.getItem("srpnt_token");
+  } catch {}
+  return _token;
+}
+
 class ApiError extends Error {
   status: number;
   body: unknown;
@@ -15,13 +37,19 @@ async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string>),
+  };
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
+    headers,
   });
 
   if (!res.ok) {

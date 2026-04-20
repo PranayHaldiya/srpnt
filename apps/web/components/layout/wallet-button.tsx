@@ -25,26 +25,24 @@ export function WalletButton() {
     setVisible(true);
   }, [setVisible]);
 
-  const handleSocialLogin = useCallback(() => {
-    if (privyLogin) privyLogin();
-  }, [privyLogin]);
-
   if (!mounted) {
     return <div className="h-7 w-24 rounded-md bg-muted animate-pulse" />;
   }
 
   if (isAuthenticating) {
     return (
-      <div className="h-7 px-3 rounded-md border border-border text-sm text-muted-foreground animate-pulse flex items-center">
-        Authenticating...
+      <div className="h-7 px-3 rounded-md border border-yellow-500/50 text-sm text-yellow-500 flex items-center animate-pulse">
+        Signing...
       </div>
     );
   }
 
-  if (connected && publicKey && isAuthenticated) {
+  if (isAuthenticated) {
     const display = solanaPubkey
       ? shortenAddress(solanaPubkey)
-      : shortenAddress(publicKey.toBase58());
+      : publicKey
+        ? shortenAddress(publicKey.toBase58())
+        : "Connected";
 
     return (
       <div className="relative">
@@ -88,20 +86,11 @@ export function WalletButton() {
 
   return (
     <div className="flex items-center gap-2">
-      <Button
-        onClick={handleConnect}
-        size="sm"
-        className="h-7 px-3 text-sm"
-      >
+      <Button onClick={handleConnect} size="sm" className="h-7 px-3 text-sm">
         Connect Wallet
       </Button>
       {hasPrivy && privyLogin && (
-        <Button
-          onClick={handleSocialLogin}
-          size="sm"
-          variant="outline"
-          className="h-7 px-3 text-sm"
-        >
+        <Button onClick={privyLogin} size="sm" variant="outline" className="h-7 px-3 text-sm">
           Social Login
         </Button>
       )}

@@ -1,3 +1,7 @@
+# SRPNT Agent Runtime — Docker Compose
+# All env vars are injected by the SRPNT API via runtime-trigger.ts.
+# Do NOT use env_file here — each agent gets its own config from the DB.
+
 services:
   srpnt-agent:
     build:
@@ -5,42 +9,66 @@ services:
       dockerfile: Dockerfile
     container_name: srpnt-agent-${AGENT_ID:-default}
     restart: unless-stopped
-    env_file:
-      - .env.agent
     environment:
+      # Force Python to flush stdout immediately (needed for Docker logs)
+      PYTHONUNBUFFERED: "1"
+      # Identity (set by API)
       AGENT_ID: ${AGENT_ID:-default}
       AGENT_MODE: ${AGENT_MODE:-paper}
+      PERSONA_NAME: ${PERSONA_NAME:-Custom}
+      SYSTEM_PROMPT: ${SYSTEM_PROMPT:-You are an autonomous trading agent.}
+
+      # LLM (set by API — decrypted from DB)
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
-      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      # Provider-specific API key (Hermes reads these)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-${LLM_API_KEY:-}}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+
+      # Solana
       SOLANA_RPC_URL: ${SOLANA_RPC_URL:-https://api.mainnet-beta.solana.com}
+      AGENT_PUBKEY: ${AGENT_PUBKEY:-}
+
+      # API connection (agent → SRPNT API)
       SRPNT_API_URL: ${SRPNT_API_URL:-http://host.docker.internal:4000}
       API_JWT: ${API_JWT:-}
-      AGENT_PUBKEY: ${AGENT_PUBKEY:-}
-      TG_BOT_TOKEN: ${TG_BOT_TOKEN:-}
-      TG_USER_ID: ${TG_USER_ID:-}
+
+      # Risk limits (set by API from agent config)
       RISK_MAX_POSITION_PCT: ${RISK_MAX_POSITION_PCT:-10}
       RISK_MAX_LEVERAGE: ${RISK_MAX_LEVERAGE:-20}
       RISK_DAILY_DRAWDOWN_PCT: ${RISK_DAILY_DRAWDOWN_PCT:-15}
+      RISK_WEEKLY_DRAWDOWN_PCT: ${RISK_WEEKLY_DRAWDOWN_PCT:-25}
       RISK_MAX_OPEN_POSITIONS: ${RISK_MAX_OPEN_POSITIONS:-5}
       RISK_MAX_ORDER_SIZE_USD: ${RISK_MAX_ORDER_SIZE_USD:-10000}
       RISK_COOLDOWN_MIN: ${RISK_COOLDOWN_MIN:-15}
       ALLOWED_MARKETS: ${ALLOWED_MARKETS:-SOL-PERP,BTC-PERP,ETH-PERP}
+
+      # Paper trading
       PAPER_BALANCE: ${PAPER_BALANCE:-10000}
+
+      # Telegram
+      TG_BOT_TOKEN: ${TG_BOT_TOKEN:-}
+      TG_USER_ID: ${TG_USER_ID:-}
+
+      # Internal
       EXECUTION_DB_PATH: /app/data/execution.db
-      RUST_LOG: ${RUST_LOG:-info}
+      AGENT_PORT: "8642"
     volumes:
       - agent-data:/app/data
     ports:
-      - "8642:8642"
+      - "${AGENT_HOST_PORT:-8642}:8642"
     networks:
       - srpnt-net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8642/health"]
+      test: ["CMD", "curl", "-sf", "http://localhost:8642/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      start_period: 60s
 
 networks:
   srpnt-net:

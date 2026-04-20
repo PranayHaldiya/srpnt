@@ -5,9 +5,12 @@ import {
   WalletProvider,
 } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
+import {
+  PhantomWalletAdapter,
+  SolflareWalletAdapter,
+} from "@solana/wallet-adapter-wallets";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { PrivyProvider as PrivyProviderBase } from "@privy-io/react-auth";
+import { useMemo, useState, lazy, Suspense } from "react";
 
 import "@solana/wallet-adapter-react-ui/styles.css";
 
@@ -16,9 +19,15 @@ const RPC_URL =
   process.env.NEXT_PUBLIC_HELIUS_RPC_URL ||
   "https://api.mainnet-beta.solana.com";
 
+const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
+const PRIVY_ENABLED = !!PRIVY_APP_ID && PRIVY_APP_ID !== "demo";
+
 function SolanaProvider({ children }: { children: React.ReactNode }) {
   const endpoint = useMemo(() => RPC_URL, []);
-  const wallets = useMemo(() => [], []);
+  const wallets = useMemo(
+    () => [new PhantomWalletAdapter(), new SolflareWalletAdapter()],
+    [],
+  );
 
   return (
     <ConnectionProvider endpoint={endpoint}>
@@ -39,7 +48,7 @@ function QueryProvider({ children }: { children: React.ReactNode }) {
             retry: 1,
           },
         },
-      })
+      }),
   );
 
   return (
@@ -47,29 +56,33 @@ function QueryProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-function OptionalPrivyProvider({ children }: { children: React.ReactNode }) {
-  const appId = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
+// Lazy-load Privy only when actually configured to avoid
+// "useWallets called outside PrivyProvider" warnings in dev.
+const LazyPrivyWrapper = lazy(async () => {
+  const { PrivyProvider } = await import("@privy-io/react-auth");
+  return {
+    default: ({ children }: { children: React.ReactNode }) => (
+      <PrivyProvider
+        appId={PRIVY_APP_ID!}
+        config={{
+          embeddedWallets: { createOnLogin: "users-without-wallets" },
+          loginMethods: ["wallet", "email", "google", "twitter", "discord"],
+          appearance: { theme: "dark", accentColor: "#ffffff" },
+        }}
+      >
+        {children}
+      </PrivyProvider>
+    ),
+  };
+});
 
-  if (!appId || appId === "demo") {
-    return <>{children}</>;
-  }
+function OptionalPrivyProvider({ children }: { children: React.ReactNode }) {
+  if (!PRIVY_ENABLED) return <>{children}</>;
 
   return (
-    <PrivyProviderBase
-      appId={appId}
-      config={{
-        embeddedWallets: {
-          createOnLogin: "users-without-wallets",
-        },
-        loginMethods: ["wallet", "email", "google", "twitter", "discord"],
-        appearance: {
-          theme: "dark",
-          accentColor: "#ffffff",
-        },
-      }}
-    >
-      {children}
-    </PrivyProviderBase>
+    <Suspense fallback={<>{children}</>}>
+      <LazyPrivyWrapper>{children}</LazyPrivyWrapper>
+    </Suspense>
   );
 }
 

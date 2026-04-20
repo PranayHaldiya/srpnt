@@ -20,8 +20,7 @@ const LLM_PROVIDERS = [
 
 const HOSTING_PROVIDERS = [
   { value: "local", label: "Self-hosted", description: "Docker on local machine" },
-  { value: "railway", label: "Railway", description: "Cloud deployment" },
-  { value: "helius", label: "Helius", description: "Solana-native" },
+  { value: "railway", label: "Railway", description: "Cloud deployment via Railway API" },
 ];
 
 export default function SettingsPage() {

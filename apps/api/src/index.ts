@@ -4,7 +4,6 @@ import { logger } from "hono/logger";
 import { prettyJSON } from "hono/pretty-json";
 
 import { prisma } from "./lib/prisma";
-import { AgentStatus } from "@prisma/client";
 import { authRoutes } from "./routes/auth";
 import { agentRoutes } from "./routes/agents";
 import { marketRoutes } from "./routes/markets";
@@ -26,6 +25,7 @@ export type Env = {
 };
 
 const app = new Hono<{ Bindings: Env }>();
+const RUNNING_STATUS = "RUNNING";
 
 app.use("*", logger());
 app.use("*", prettyJSON());
@@ -93,7 +93,7 @@ app.notFound((c) => c.json({ error: "Not found" }, 404));
 async function reconcileAgentStates() {
   try {
     const staleAgents = await prisma.agent.findMany({
-      where: { status: AgentStatus.RUNNING },
+      where: { status: RUNNING_STATUS },
     });
     if (staleAgents.length > 0) {
       console.log(`[startup] Reconciling ${staleAgents.length} agents marked as RUNNING`);
@@ -101,7 +101,7 @@ async function reconcileAgentStates() {
         if (!agent.runtimeContainerId) {
           await prisma.agent.update({
             where: { id: agent.id },
-            data: { status: AgentStatus.STOPPED },
+            data: { status: "STOPPED" },
           });
           console.log(`[startup] Agent ${agent.id} (${agent.name}) reset to STOPPED (no container ref)`);
         }

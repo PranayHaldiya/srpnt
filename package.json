@@ -7,11 +7,16 @@
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
+    "infra:up": "docker compose -f docker-compose.infra.yml up -d",
+    "infra:down": "docker compose -f docker-compose.infra.yml down",
+    "infra:logs": "docker compose -f docker-compose.infra.yml logs -f",
     "db:push": "pnpm --filter @srpnt/db run push",
     "db:generate": "pnpm --filter @srpnt/db run generate",
     "db:seed": "pnpm --filter @srpnt/db run seed",
     "db:studio": "pnpm --filter @srpnt/db run studio",
-    "db:setup": "docker compose -f docker-compose.infra.yml up -d && pnpm db:generate && pnpm db:push && pnpm db:seed",
+    "db:validate": "pnpm --filter @srpnt/db run validate",
+    "db:doctor": "node scripts/db-doctor.mjs",
+    "db:setup": "pnpm infra:up && pnpm db:generate && pnpm db:push && pnpm db:seed",
     "agent:build": "docker build -f apps/agent/Dockerfile ."
   },
   "devDependencies": {
@@ -23,5 +28,10 @@
     "node": ">=20.0.0",
     "pnpm": ">=9.0.0"
   },
-  "packageManager": "pnpm@9.15.0"
+  "packageManager": "pnpm@9.15.0",
+  "pnpm": {
+    "neverBuiltDependencies": [
+      "@stellar/stellar-sdk"
+    ]
+  }
 }

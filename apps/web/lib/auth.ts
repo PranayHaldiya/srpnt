@@ -1,9 +1,12 @@
 "use client";
 
+import { create } from "zustand";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { usePrivy, useWallets } from "@privy-io/react-auth";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { authApi, type VerifyResponse } from "@/lib/api";
+import { useCallback, useEffect, useRef } from "react";
+import { authApi, setToken, getToken } from "@/lib/api";
+import { toast } from "sonner";
+
+// ─── Shared auth store (Zustand) ─────────────────────────────────────────────
 
 interface AuthState {
   userId: string | null;
@@ -11,116 +14,128 @@ interface AuthState {
   displayName: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isAuthenticating: boolean;
 }
 
+interface AuthActions {
+  setAuthenticated: (user: {
+    id: string;
+    solanaPubkey: string;
+    displayName: string | null;
+  }) => void;
+  setLoading: (loading: boolean) => void;
+  setAuthenticating: (authenticating: boolean) => void;
+  reset: () => void;
+}
+
+export const useAuthStore = create<AuthState & AuthActions>((set) => ({
+  userId: null,
+  solanaPubkey: null,
+  displayName: null,
+  isAuthenticated: false,
+  isLoading: true,
+  isAuthenticating: false,
+
+  setAuthenticated: (user) =>
+    set({
+      userId: user.id,
+      solanaPubkey: user.solanaPubkey,
+      displayName: user.displayName,
+      isAuthenticated: true,
+      isLoading: false,
+      isAuthenticating: false,
+    }),
+  setLoading: (loading) => set({ isLoading: loading }),
+  setAuthenticating: (authenticating) => set({ isAuthenticating: authenticating }),
+  reset: () =>
+    set({
+      userId: null,
+      solanaPubkey: null,
+      displayName: null,
+      isAuthenticated: false,
+      isLoading: false,
+      isAuthenticating: false,
+    }),
+}));
+
+// Privy is only available when NEXT_PUBLIC_PRIVY_APP_ID is set and not "demo".
+const PRIVY_ENABLED =
+  typeof window !== "undefined" &&
+  !!process.env.NEXT_PUBLIC_PRIVY_APP_ID &&
+  process.env.NEXT_PUBLIC_PRIVY_APP_ID !== "demo";
+
+// Module-level lock
+let _siwsInFlight = false;
+
+// ─── Auth hook ───────────────────────────────────────────────────────────────
+
 export function useAuth() {
-  const { publicKey, connected, signMessage, disconnect: walletDisconnect } = useWallet();
+  const { publicKey, connected, signMessage, disconnect: walletDisconnect } =
+    useWallet();
 
-  // Privy hooks — safe to call even without PrivyProvider (returns defaults)
-  let privyReady = false;
-  let privyAuthenticated = false;
-  let privyLogin: (() => void) | null = null;
-  let privyLogout: (() => void) | null = null;
-  let privyUser: any = null;
-  let privyWallets: any[] = [];
-  try {
-    const privy = usePrivy();
-    const pWallets = useWallets();
-    privyReady = privy.ready;
-    privyAuthenticated = privy.authenticated;
-    privyLogin = privy.login;
-    privyLogout = privy.logout;
-    privyUser = privy.user;
-    privyWallets = pWallets.wallets;
-  } catch {
-    // Privy not configured — that's fine
-  }
+  const {
+    isAuthenticated,
+    isLoading,
+    isAuthenticating,
+    setAuthenticated,
+    setLoading,
+    setAuthenticating,
+    reset,
+  } = useAuthStore();
 
-  const [authState, setAuthState] = useState<AuthState>({
-    userId: null,
-    solanaPubkey: null,
-    displayName: null,
-    isAuthenticated: false,
-    isLoading: true,
-  });
-  const [isAuthenticating, setIsAuthenticating] = useState(false);
-  const syncingRef = useRef<string | null>(null);
+  const sessionChecked = useRef(false);
 
-  // Check existing session on mount
+  // ── Check existing session on mount ──────────────────────────────────────
   useEffect(() => {
+    if (sessionChecked.current) return;
+    sessionChecked.current = true;
+
+    const token = getToken();
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
     let cancelled = false;
-    async function check() {
+    (async () => {
       try {
         const res = await authApi.me();
         if (!cancelled && res.authenticated && res.user) {
-          syncingRef.current = res.user.id;
-          setAuthState({
-            userId: res.user.id,
+          setAuthenticated({
+            id: res.user.id,
             solanaPubkey: res.user.solanaPubkey,
             displayName: res.user.displayName,
-            isAuthenticated: true,
-            isLoading: false,
           });
         } else if (!cancelled) {
-          setAuthState((s) => ({ ...s, isLoading: false }));
+          setToken(null);
+          setLoading(false);
         }
       } catch {
         if (!cancelled) {
-          setAuthState((s) => ({ ...s, isLoading: false }));
+          setToken(null);
+          setLoading(false);
         }
       }
-    }
-    check();
-    return () => { cancelled = true; };
-  }, []);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-authenticate when wallet connects (SIWS)
+  // ── Auto-authenticate when wallet connects ───────────────────────────────
   useEffect(() => {
-    if (!connected || !publicKey || authState.isAuthenticated || isAuthenticating) return;
+    if (isLoading || isAuthenticated || isAuthenticating) return;
+    if (!connected || !publicKey) return;
     signInSIWS();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected, publicKey]);
+  }, [connected, publicKey, isLoading, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-authenticate when Privy authenticates (social login)
-  useEffect(() => {
-    if (!privyReady || !privyAuthenticated || !privyUser || authState.isAuthenticated || isAuthenticating) return;
-
-    const solanaWallet = privyWallets.find((w: any) => w.type === "solana");
-    const solanaAddress = solanaWallet?.address ?? null;
-    const email = privyUser.email?.address ?? null;
-    const key = `privy_${privyUser.id}`;
-
-    if (syncingRef.current === key) return;
-
-    let cancelled = false;
-    async function syncPrivy() {
-      setIsAuthenticating(true);
-      try {
-        const res = await authApi.privySync("", privyUser!.id, email, solanaAddress);
-        if (!cancelled && res.success) {
-          syncingRef.current = key;
-          setAuthState({
-            userId: res.user.id,
-            solanaPubkey: res.user.solanaPubkey ?? solanaAddress,
-            displayName: res.user.displayName ?? email ?? solanaAddress,
-            isAuthenticated: true,
-            isLoading: false,
-          });
-        }
-      } catch (err) {
-        console.error("Privy sync failed:", err);
-      } finally {
-        setIsAuthenticating(false);
-      }
-    }
-    syncPrivy();
-    return () => { cancelled = true; };
-  }, [privyReady, privyAuthenticated, privyUser, privyWallets]);
-
-  // SIWS sign-in flow
+  // ── SIWS sign-in ─────────────────────────────────────────────────────────
   const signInSIWS = useCallback(async () => {
     if (!publicKey || !signMessage) return;
-    setIsAuthenticating(true);
+    if (_siwsInFlight) return;
+    _siwsInFlight = true;
+    setAuthenticating(true);
+
     try {
       const walletAddress = publicKey.toBase58();
       const challenge = await authApi.challenge(walletAddress);
@@ -132,52 +147,49 @@ export function useAuth() {
         walletAddress,
         signatureBase64,
         challenge.message,
-        challenge.nonce
+        challenge.nonce,
       );
 
       if (result.success) {
-        syncingRef.current = result.user.id;
-        setAuthState({
-          userId: result.user.id,
+        setToken(result.token);
+        setAuthenticated({
+          id: result.user.id,
           solanaPubkey: result.user.solanaPubkey,
           displayName: result.user.displayName ?? walletAddress,
-          isAuthenticated: true,
-          isLoading: false,
         });
+        toast.success("Welcome to SRPNT");
       }
     } catch (err) {
       console.error("SIWS auth failed:", err);
+      toast.error("Sign-in failed. Please try again.");
+      setAuthenticating(false);
     } finally {
-      setIsAuthenticating(false);
+      _siwsInFlight = false;
     }
-  }, [publicKey, signMessage]);
+  }, [publicKey, signMessage, setAuthenticated, setAuthenticating]);
 
+  // ── Sign out ─────────────────────────────────────────────────────────────
   const signOut = useCallback(async () => {
-    syncingRef.current = null;
+    setToken(null);
+    reset();
     try {
       await authApi.logout();
     } catch {}
-    setAuthState({
-      userId: null,
-      solanaPubkey: null,
-      displayName: null,
-      isAuthenticated: false,
-      isLoading: false,
-    });
-    if (privyAuthenticated && privyLogout) {
-      privyLogout();
-    }
     walletDisconnect();
-  }, [walletDisconnect, privyAuthenticated, privyLogout]);
+    toast.success("Disconnected");
+  }, [walletDisconnect, reset]);
 
   return {
-    ...authState,
+    userId: useAuthStore((s) => s.userId),
+    solanaPubkey: useAuthStore((s) => s.solanaPubkey),
+    displayName: useAuthStore((s) => s.displayName),
+    isAuthenticated,
+    isLoading,
     isAuthenticating,
     signInSIWS,
     signOut,
-    // Expose Privy for social login (null if not configured)
-    hasPrivy: privyReady,
-    privyLogin: privyLogin,
-    privyAuthenticated,
+    // Privy is not active in dev (PRIVY_APP_ID=demo), so expose stubs
+    hasPrivy: PRIVY_ENABLED,
+    privyLogin: null as (() => void) | null,
   };
 }

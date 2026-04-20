@@ -1,15 +1,18 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { agentsApi, configApi, marketsApi, perpsApi, type AgentResponse, type TradeResponse } from "@/lib/api";
+import { useAuthStore } from "@/lib/auth";
 
 // ─── Agents ────────────────────────────────────────────────────────────────
 
 export function useAgents() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   return useQuery({
     queryKey: ["agents"],
     queryFn: async () => {
       const res = await agentsApi.list();
       return res.agents;
     },
+    enabled: isAuthenticated,
   });
 }
 

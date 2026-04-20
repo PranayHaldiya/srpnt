@@ -8,24 +8,41 @@ SRPNT is a non-custodial, AI-powered perpetual futures trading platform on Solan
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | Next.js 15 + Tailwind CSS + shadcn/ui |
-| API | Hono (Edge-runtime) |
-| Agent Framework | Hermes Agent (Python, v0.9+) |
+| Frontend | Next.js 15 + Tailwind CSS |
+| API | Hono on Node.js |
+| Agent Framework | Hermes Agent (Python) |
 | Perps DEX | Jupiter Perps |
-| Wallet | Privy (TEE-shielded server wallets) |
-| Database | PostgreSQL (Neon) + Redis (Upstash) |
-| RPC | Helius |
+| Wallet | Solana SIWS + Privy (TEE-shielded server wallets) |
+| Database | PostgreSQL (Neon or Docker) |
+| Cache | Redis (Upstash or Docker) |
+| RPC | Helius / public Solana RPC |
 
-## Quick Start
+## Repository Layout
 
-### Prerequisites
+```
+srpnt/
+├── apps/
+│   ├── web/          # Next.js 15 frontend
+│   ├── api/          # Hono API server
+│   └── agent/        # Hermes agent runtime (Docker)
+├── packages/
+│   ├── db/           # Prisma schema + client
+│   ├── config/       # Shared constants (personas, markets, risk)
+│   └── ui/           # Shared UI components
+├── scripts/          # Utilities (db-doctor)
+├── .env.example
+├── docker-compose.infra.yml
+└── PRD.md
+```
+
+## Prerequisites
 
 - Node.js 20+
 - pnpm 9+
-- Docker + Docker Compose
-- Python 3.11+ (for agent development)
+- Docker Desktop (for agent runtime and optional local Postgres/Redis)
+- Python 3.11+ (only if developing the agent runtime directly)
 
-### Setup
+## Quick Start
 
 ```bash
 # Install dependencies
@@ -33,67 +50,90 @@ pnpm install
 
 # Copy environment variables
 cp .env.example .env
+# Fill in DATABASE_URL, DIRECT_URL, JWT_SECRET, ENCRYPTION_KEY
+```
 
-# Start infrastructure (Postgres + Redis)
-docker compose -f docker-compose.infra.yml up -d
+### Option A: Neon + Upstash (no Docker needed for DB)
 
-# Push database schema
+```bash
+# Set DATABASE_URL and DIRECT_URL to your Neon connection strings in .env
+# Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN if using Redis features
+pnpm db:generate
 pnpm db:push
+pnpm db:seed
+pnpm dev
+```
 
-# Start development
+### Option B: Local Docker Postgres + Redis
+
+```bash
+pnpm infra:up          # Starts Postgres on :5433 + Redis on :6379
+pnpm db:generate
+pnpm db:push
+pnpm db:seed
 pnpm dev
 ```
 
 ### Deploy an Agent
 
 1. Open `http://localhost:3000`
-2. Connect your wallet (SIWS)
-3. Create an embedded wallet via Privy
-4. Select a persona (Degen / CFO / Quant / Custom)
-5. Describe your strategy in plain English
-6. Set risk limits
-7. Choose markets
-8. Connect your LLM API key
-9. Deploy
+2. Connect your Solana wallet (Phantom, Solflare)
+3. Select a persona (Degen / CFO / Quant / Custom)
+4. Describe your strategy in plain English
+5. Set hard risk limits
+6. Choose markets (SOL-PERP, BTC-PERP, ETH-PERP)
+7. Enter your LLM API key (OpenAI, Anthropic, OpenRouter, DeepSeek)
+8. Deploy — agent starts in paper trading mode
 
-## Project Structure
+## Service Endpoints
 
-```
-srpnt/
-├── apps/
-│   ├── web/          # Next.js 15 frontend
-│   ├── api/          # Hono API gateway
-│   └── agent/        # Hermes agent runtime (Docker)
-├── packages/
-│   ├── db/           # Prisma schema + client
-│   ├── config/       # Shared config
-│   └── ui/           # Shared UI components
-├── .env.example
-├── docker-compose.yml
-└── package.json
+| Service | URL |
+|---------|-----|
+| Web app | `http://localhost:3000` |
+| API | `http://localhost:4000` |
+| Docker Postgres | `localhost:5433` |
+| Docker Redis | `localhost:6379` |
+
+## Common Commands
+
+```bash
+pnpm dev               # Start web + API in dev mode
+pnpm typecheck         # TypeScript check across all packages
+pnpm infra:up          # Start Docker Postgres + Redis
+pnpm infra:down        # Stop Docker infrastructure
+pnpm db:push           # Push Prisma schema to database
+pnpm db:seed           # Seed demo data
+pnpm db:doctor         # Diagnose database connectivity
+pnpm db:studio         # Open Prisma Studio
+pnpm agent:build       # Build agent Docker image
 ```
 
 ## Agent Runtime
 
-The agent runs as a Docker container powered by Hermes Agent:
+The agent runs as a Docker container powered by Hermes Agent Framework:
 
 ```bash
 # Build agent image
 pnpm agent:build
 
-# Deploy locally
-AGENT_ID=my-agent \
-LLM_API_KEY=sk-... \
-PRIVY_WALLET_ID=... \
-docker compose -f apps/agent/docker-compose.yml up -d
+# Agents are started/stopped from the web UI.
+# The API orchestrates Docker containers automatically.
+# For manual runs, see apps/agent/.env.agent.example
 ```
 
 ## Security
 
 - **Non-custodial**: SRPNT never holds private keys or user funds
-- **Execution guardrails**: Hard risk limits enforced at middleware level
-- **TEE-shielded wallets**: Privy server wallets via AWS Nitro Enclave
+- **Execution guardrails**: Hard risk limits enforced at middleware level, LLM cannot override
+- **Two-level enforcement**: Prompt-level (LLM self-compliance) + execution-level (pre-sign validation)
 - **Scoped permissions**: Agent wallets can trade but cannot withdraw
+- **Encrypted secrets**: LLM API keys encrypted at rest, decrypted only inside agent runtime
+
+## Current Constraints
+
+- The API runs on Node.js (not Cloudflare Workers) because it orchestrates Docker containers via `child_process`
+- Paper trading mode only for MVP — live trading requires 7-day paper history
+- `wrangler.toml` is present for future Worker deployment but is not the primary dev path
 
 ## License
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Providers } from "./providers";
 import { TopNav } from "@/components/layout/topnav";
+import { Toaster } from "sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -67,6 +68,17 @@ export default function RootLayout({
           <TopNav />
           <main className="flex-1">{children}</main>
           <Footer />
+          <Toaster
+            theme="dark"
+            position="bottom-right"
+            toastOptions={{
+              style: {
+                background: "#FFFFFF",
+                border: "1px solid hsl(var(--border))",
+                color: "#000000",
+              },
+            }}
+          />
         </Providers>
       </body>
     </html>
